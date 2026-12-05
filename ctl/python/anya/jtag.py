@@ -49,6 +49,21 @@ SoCConfig = namedtuple(
 )
 
 SOC_CONFIGS = [
+    # this bitch leaks heap memory on AES DART re-init
+    SoCConfig(
+        codename="Caicos",
+        revision="B1",
+        main_cpu="ECORE0",
+        scratch_mem=0x1FC07C000,
+        aes_crypto_cmd_call=0x100007584,
+        curr_sp_reg=1343766784, # SP_EL0
+        firebloom=True,
+        firebloom_kbag_type=0x100046530,
+        microkernel=True,
+        tpidr_elr_off=0xF8,
+        return_to_el0=0x1000270DC,
+        sep_aes_base=0x25C880000
+    ),
     SoCConfig(
         codename="Donan",
         revision="A0",
