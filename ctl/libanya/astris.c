@@ -4,12 +4,16 @@
 #include <stdlib.h>
 #include <sys/param.h>
 #include "astris.h"
-#include "libanya/log.h"
+#include "log.h"
 
 // ======================== Astris API ========================
 // ============== nothing was stolen here, no no ==============
 
 typedef struct AXconn_s AXconn_t;
+typedef struct AXchip_s AXchip_t;
+typedef struct AXdp_s AXdp_t;
+typedef struct AXap_s AXap_t;
+typedef uint64_t AXmemaddr_t;
 
 typedef enum {
     PROBE_STAT_NONE = 0,
@@ -23,17 +27,32 @@ typedef struct {
     /* ... */
 } AXprobe_t;
 
-AXconn_t*   (*AXconn_create)(void);
+AXconn_t *  (*AXconn_create)(void);
 int         (*AXconn_destroy)(AXconn_t *info);
 int         (*AXconn_connect)(AXconn_t *info, const char *host, int port, unsigned int flags);
 int         (*AXjtag_explore)(AXconn_t *info, unsigned int flags);
-const char* (*AXconn_identify)(AXconn_t *info);
-const char* (*AXconn_identify_rev)(AXconn_t *info);
-int         (*AXconn_probelist)(AXconn_t *info, const char *host, AXprobe_t **probelist, int *probecount);
-void        (*AXconn_probelist_free)(AXprobe_t *probelist, int probecount);
-const char* (*AXversion_src_short_get)(void);
-const char* (*AXstrerror)(int astrisErr);
-int         (*AXbooster_init_with_paths)(AXconn_t *conn, char *boosterpack_paths[], int len);
+
+const char *    (*AXconn_identify)(AXconn_t *info);
+const char *    (*AXconn_identify_rev)(AXconn_t *info);
+
+int     (*AXconn_probelist)(AXconn_t *info, const char *host, AXprobe_t **probelist, int *probecount);
+void    (*AXconn_probelist_free)(AXprobe_t *probelist, int probecount);
+
+int         (*AXchip_find_dap)(AXconn_t *conn, AXchip_t **dap);
+int         (*AXchip_is_dfu)(AXchip_t *chip, bool *isdfu);
+AXdp_t *    (*AXdp_fromchip)(AXchip_t *chip);
+AXap_t *    (*AXap_system_bus)(AXdp_t *dp);
+
+int (*AXmemap_read)(AXap_t *ap, AXmemaddr_t regaddr, uint32_t *regval);
+int (*AXmemap_write)(AXap_t *ap, AXmemaddr_t regaddr, uint32_t regval);
+int (*AXmemap_read64)(AXap_t *ap, AXmemaddr_t regaddr, uint64_t *regval);
+int (*AXmemap_write64)(AXap_t *ap, AXmemaddr_t regaddr, uint64_t regval);
+int (*AXmemap_readmemblock)(AXap_t *ap, AXmemaddr_t address, uint32_t *length, uint8_t *buffer);
+int (*AXmemap_writememblock)(AXap_t *ap, AXmemaddr_t address, uint32_t *length, uint8_t *buffer);
+
+const char *    (*AXversion_src_short_get)(void);
+const char *    (*AXstrerror)(int astrisErr);
+int             (*AXbooster_init_with_paths)(AXconn_t *conn, char *boosterpack_paths[], int len);
 
 #define ASTRIS_ERR_OK           (0)
 #define AXJTAG_EXPLORE_APONLY   (0x00000010)
@@ -55,14 +74,18 @@ const char *ASTRIS_LIB_CANDIDATES[] = {
     NULL
 };
 
-static char boosterpack_root[MAXPATHLEN] = {0};
+#define ASTRIS_ROOT_VAR     "ANYA_ASTRIS_ROOT"
+#define DEFAULT_ASTRIS_ROOT "//"    // single slash doesn't work for some idiotic reason
 
+char astris_root[MAXPATHLEN] = DEFAULT_ASTRIS_ROOT;
 long astris_version = 0;
 
-int astris_api_init(const char *astris_root) {
+static char boosterpack_root[MAXPATHLEN] = { 0 };
+
+int astris_api_init() {
     int ret = -1;
+    char astris_lib[MAXPATHLEN] = { 0 };
     char *version = NULL;
-    char astris_lib[MAXPATHLEN] = {0};
     void *handle = NULL;
 
     for (int i = 0; ; i++) {
@@ -86,6 +109,19 @@ int astris_api_init(const char *astris_root) {
     SOFT_LINK(handle, AXjtag_explore, out);
     SOFT_LINK(handle, AXconn_identify, out);
     SOFT_LINK(handle, AXconn_identify_rev, out);
+
+    SOFT_LINK(handle, AXchip_find_dap, out);
+    SOFT_LINK(handle, AXchip_is_dfu, out);
+    SOFT_LINK(handle, AXdp_fromchip, out);
+    SOFT_LINK(handle, AXap_system_bus, out);
+
+    SOFT_LINK(handle, AXmemap_read, out);
+    SOFT_LINK(handle, AXmemap_write, out);
+    SOFT_LINK(handle, AXmemap_read64, out);
+    SOFT_LINK(handle, AXmemap_write64, out);
+    SOFT_LINK(handle, AXmemap_readmemblock, out);
+    SOFT_LINK(handle, AXmemap_writememblock, out);
+
     SOFT_LINK(handle, AXconn_probelist, out);
     SOFT_LINK(handle, AXconn_probelist_free, out);
     SOFT_LINK(handle, AXversion_src_short_get, out);
@@ -122,17 +158,26 @@ out:
     return ret;
 }
 
+int astris_api_early_init() {
+    const char *astris_root_override = getenv(ASTRIS_ROOT_VAR);
+    if (astris_root_override) {
+        snprintf(astris_root, sizeof(astris_root), "/%s", astris_root_override);
+    }
+
+    return 0;
+}
+
 // ===================== Actual routines =====================
 
-int astris_soc_identify(const char *probe, char **soc, char **rev) {
+int astris_explore(const char *probe, void **conn) {
     int ret = -1;
-    AXconn_t *conn = NULL;
+    AXconn_t *_conn = NULL;
 
     /* if this starts with ':' Astris will destroy the string */
     char *_probe = strdup(probe);
 
-    conn = AXconn_create();
-    if (!conn) {
+    _conn = AXconn_create();
+    if (!_conn) {
         ANYA_ERROR("failed to create Astris connection object");
         goto out;
     }
@@ -142,19 +187,98 @@ int astris_soc_identify(const char *probe, char **soc, char **rev) {
     };
 
     /* gotta do it manually for custom Astris roots */
-    AXbooster_init_with_paths(conn, boosterpack_paths, 1);
+    AXbooster_init_with_paths(_conn, boosterpack_paths, 1);
 
-    ret = AXconn_connect(conn, _probe, 0, 0);
+    ret = AXconn_connect(_conn, _probe, 0, 0);
     if (ret != ASTRIS_ERR_OK) {
         ANYA_ERROR("cannot connect to Astris probe (%s)", AXstrerror(ret));
         goto out;
     }
 
-    ret = AXjtag_explore(conn, AXJTAG_EXPLORE_APONLY);
+    ret = AXjtag_explore(_conn, AXJTAG_EXPLORE_APONLY);
     if (ret < ASTRIS_ERR_OK) {
         ANYA_ERROR("cannot explore target (%s)", AXstrerror(ret));
         goto out;
     }
+
+    *conn = _conn;
+    ret = 0;
+
+out:
+    if (ret != 0 && _conn) {
+        AXconn_destroy(_conn);
+    }
+
+    free(_probe);
+
+    return ret;
+}
+
+void astris_quiesce(void **conn) {
+    AXconn_destroy(*conn);
+    *conn = NULL;
+}
+
+int astris_soc_get_system_bus(void *conn, void **bus) {
+    int ret = -1;
+    AXchip_t *dap = NULL;
+    AXdp_t *dp = NULL;
+    AXap_t *ap = NULL;
+
+    ret = AXchip_find_dap(conn, &dap);
+    if (ret != ASTRIS_ERR_OK) {
+        ANYA_ERROR("AXchip_find_dap() failed (%s)", AXstrerror(ret));
+        return ret;
+    }
+
+    /* XXX can these APIs fail? */
+    dp = AXdp_fromchip(dap);
+    ap = AXap_system_bus(dp);
+
+    *bus = ap;
+
+    return 0;
+}
+
+uint32_t astris_read32(void *bus, uint64_t addr) {
+    uint32_t val = 0;
+    AXmemap_read(bus, addr, &val);
+    return val;
+}
+
+void astris_write32(void *bus, uint64_t addr, uint32_t val) {
+    AXmemap_write(bus, addr, val);
+}
+
+void astris_read_many(void *bus, uint64_t addr, void *buf, uint32_t len) {
+    AXmemap_readmemblock(bus, addr, &len, buf);
+}
+
+void astris_write_many(void *bus, uint64_t addr, void *buf, uint32_t len) {
+    AXmemap_writememblock(bus, addr, &len, buf);
+}
+
+int astris_is_dfu(void *conn, bool *is_dfu) {
+    int ret = -1;
+    AXchip_t *dap = NULL;
+
+    ret = AXchip_find_dap(conn, &dap);
+    if (ret != ASTRIS_ERR_OK) {
+        ANYA_ERROR("AXchip_find_dap() failed (%s)", AXstrerror(ret));
+        return ret;
+    }
+
+    ret = AXchip_is_dfu(dap, is_dfu);
+    if (ret != ASTRIS_ERR_OK) {
+        ANYA_ERROR("failed to query DFU status (%s)", AXstrerror(ret));
+        return ret;
+    }
+
+    return 0;
+}
+
+int astris_soc_identify(void *conn, char **soc, char **rev) {
+    int ret = -1;
 
     const char *_soc = AXconn_identify(conn);
 
@@ -196,12 +320,6 @@ int astris_soc_identify(const char *probe, char **soc, char **rev) {
     ret = 0;
 
 out:
-    if (conn) {
-        AXconn_destroy(conn);
-    }
-
-    free(_probe);
-
     return ret;
 }
 

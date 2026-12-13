@@ -9,34 +9,14 @@
 #include <sys/param.h>
 #include <mach-o/getsect.h>
 
+#include "libanya/astris.h"
 #include "libanya/utils.h"
 #include "libanya/anya.h"
 #include "libanya/log.h"
-#include "astris.h"
 #include "batch.h"
 #include "map.h"
 
 // =========================== Misc ===========================
-
-static int open_anya_device(anya_device_t **dev, uint64_t ecid, bool *has_ecid) {
-    anya_error_t error;
-
-    if ((error = anya_open(dev, ecid)) != ANYA_E_SUCCESS) {
-        ANYA_ERROR("failed to connect - %s", anya_strerror(error));
-        return -1;
-    }
-
-
-    if ((error = anya_ping_sep(*dev, has_ecid)) != ANYA_E_SUCCESS) {
-        ANYA_ERROR("failed to check SEP availability - %s", anya_strerror(error));
-        anya_close(dev);
-        return -1;
-    }
-
-    anya_print_device(*dev);
-
-    return 0;
-}
 
 static int parse_uint64(const char *str, uint64_t *res) {
     char *end_ptr;
@@ -118,32 +98,32 @@ static void usage(const char *program_name) {
     printf("  decrypts a single KBAG\n");
     printf("    -s\t\tuse SEP GID\n");
     printf("    -e ECID\t(hexa)decimal ECID to look for\n");
+    printf("    -p PROBE\tAstris probe name (for JTAG mode)\n");
     printf("\n");
 
     printf("batch <IN> <OUT>\n");
     printf("  decrypts a JSON batch of KBAGs\n");
     printf("    -s\t\tuse SEP GID\n");
     printf("    -e ECID\t(hexa)decimal ECID to look for\n");
+    printf("    -p PROBE\tAstris probe name (for JTAG mode)\n");
     printf("\n");
 
     printf("bench <COUNT>\n");
     printf("  decrypts COUNT random KBAGs to test performance\n");
     printf("    -s\t\tuse SEP GID\n");
     printf("    -e ECID\t(hexa)decimal ECID to look for\n");
+    printf("    -p PROBE\tAstris probe name (for JTAG mode)\n");
     printf("\n");
 }
 
 #define LOAD_ARGS   ":p:s:c:"
 
-#define ASTRIS_ROOT_VAR     "ANYA_ASTRIS_ROOT"
-#define DEFAULT_ASTRIS_ROOT "//"    // single slash doesn't work for some idiotic reason
-#define ASTRIS_BINARY       "usr/local/bin/astris"
-
-#define TEMP_FILE           "/tmp/anya.XXXXXX"
+#define TEMP_FILE   "/tmp/anya.XXXXXX"
 
 int do_load(int argc, char *const *argv) {
     int ret = -1;
 
+    void *conn = NULL;
     char *probe = NULL;
     char *script_path = NULL;
     char *shellcode_path = NULL;
@@ -151,18 +131,13 @@ int do_load(int argc, char *const *argv) {
     bool script_needs_delete = false;
     bool shellcode_needs_delete = false;
 
-    char astris_root[MAXPATHLEN] = DEFAULT_ASTRIS_ROOT;
-    char astris_binary[MAXPATHLEN] = {0};
-
     char *soc = NULL;
     char *rev = NULL;
 
-    const char *astris_root_override = getenv(ASTRIS_ROOT_VAR);
-    if (astris_root_override) {
-        snprintf(astris_root, sizeof(astris_root), "/%s", astris_root_override);
-    }
+    char astris_binary[MAXPATHLEN] = { 0 };
 
-    bool astris_inited = astris_api_init(astris_root) == 0;
+    astris_api_early_init();
+    bool astris_inited = astris_api_init() == 0;
     bool map_inited = platform_map_init() == 0;
 
     char c;
@@ -215,7 +190,11 @@ int do_load(int argc, char *const *argv) {
     }
 
     if (!script_path || !shellcode_path) {
-        if (astris_soc_identify(probe, &soc, &rev) != 0) {
+        if (astris_explore(probe, &conn) != 0) {
+            goto out;
+        }
+
+        if (astris_soc_identify(conn, &soc, &rev) != 0) {
             goto out;
         }
 
@@ -318,6 +297,10 @@ int do_load(int argc, char *const *argv) {
     ret = 0;
 
 out:
+    if (conn) {
+        astris_quiesce(&conn);
+    }
+
     if (script_needs_delete) {
         unlink(script_path);
     }
@@ -336,9 +319,9 @@ out:
     return ret;
 }
 
-#define COMMON_DECRYPT_ARGS   ":se:"
+#define COMMON_DECRYPT_ARGS   ":se:p:"
 
-static int _parse_decrypt_args(char c, bool *sep, uint64_t *ecid) {
+static int _parse_decrypt_args(char c, bool *sep, uint64_t *ecid, const char **probe) {
     switch (c) {
         case 's': {
             *sep = true;
@@ -351,6 +334,11 @@ static int _parse_decrypt_args(char c, bool *sep, uint64_t *ecid) {
                 return -1;
             }
 
+            break;
+        }
+
+        case 'p': {
+            *probe = optarg;
             break;
         }
 
@@ -368,6 +356,11 @@ static int _parse_decrypt_args(char c, bool *sep, uint64_t *ecid) {
             abort();
     }
 
+    if (*ecid && *probe) {
+        ANYA_ERROR("\"-e\" & \"-p\" are mutually exclusive");
+        return -1;
+    }
+
     return 0;
 }
 
@@ -378,15 +371,16 @@ int do_kbag(int argc, char *const *argv) {
     char str_key[KBAG_SIZE * 2 + 1] = { 0 };
     bool sep = false;
     uint64_t ecid = 0;
+    const char *probe = NULL;
     anya_error_t error = ANYA_E_SUCCESS;
-    anya_device_t *dev = NULL;
+    void *dev = NULL;
     bool has_sep = false;
     int ret = -1;
 
     char c;
     while (optind < argc) {
         if ((c = getopt(argc, argv, COMMON_DECRYPT_ARGS)) != -1) {
-            if (_parse_decrypt_args(c, &sep, &ecid) != 0) {
+            if (_parse_decrypt_args(c, &sep, &ecid, &probe) != 0) {
                 return -2;
             }
         } else {
@@ -415,7 +409,18 @@ int do_kbag(int argc, char *const *argv) {
         goto out;
     }
 
-    if (open_anya_device(&dev, ecid, &has_sep) != 0) {
+    anya_backend_t *anya = NULL;
+    void *arg = NULL;
+
+    if (probe) {
+        anya = &anya_jtag_backend;
+        arg = (void *)probe;
+    } else {
+        anya = &anya_usbdfu_backend;
+        arg = (void *)ecid;
+    }
+
+    if (anya->open(&dev, arg, &has_sep) != 0) {
         goto out;
     }
 
@@ -428,7 +433,7 @@ int do_kbag(int argc, char *const *argv) {
         ANYA_MISC("will use SEP GID");
     }
 
-    if ((error = anya_decrypt(dev, kbag_decoded, key, 1, sep)) != ANYA_E_SUCCESS) {
+    if ((error = anya->decrypt(dev, kbag_decoded, key, 1, sep)) != ANYA_E_SUCCESS) {
         ANYA_ERROR("failed to decrypt KBAG - %s", anya_strerror(error));
         goto out;
     }
@@ -440,7 +445,7 @@ int do_kbag(int argc, char *const *argv) {
 
 out:
     if (dev) {
-        anya_close(&dev);
+        anya->quiesce(&dev);
     }
 
     return ret;
@@ -451,17 +456,18 @@ int do_batch(int argc, char *const *argv) {
     const char *out = NULL;
     bool sep = false;
     uint64_t ecid = 0;
+    const char *probe = NULL;
     void *batch_ctx = NULL;
     void *decoded_kbags = NULL;
     anya_error_t error = ANYA_E_SUCCESS;
-    anya_device_t *dev = NULL;
+    void *dev = NULL;
     bool has_sep = false;
     int ret = -1;
 
     char c;
     while (optind < argc) {
         if ((c = getopt(argc, argv, COMMON_DECRYPT_ARGS)) != -1) {
-            if (_parse_decrypt_args(c, &sep, &ecid) != 0) {
+            if (_parse_decrypt_args(c, &sep, &ecid, &probe) != 0) {
                 return -2;
             }
         } else {
@@ -504,7 +510,18 @@ int do_batch(int argc, char *const *argv) {
         batch_get_kbag(batch_ctx, i, decoded_kbags + i * KBAG_SIZE);
     }
 
-    if (open_anya_device(&dev, ecid, &has_sep) != 0) {
+    anya_backend_t *anya = NULL;
+    void *arg = NULL;
+
+    if (probe) {
+        anya = &anya_jtag_backend;
+        arg = (void *)probe;
+    } else {
+        anya = &anya_usbdfu_backend;
+        arg = (void *)ecid;
+    }
+
+    if (anya->open(&dev, arg, &has_sep) != 0) {
         goto out;
     }
 
@@ -519,7 +536,7 @@ int do_batch(int argc, char *const *argv) {
 
     uint64_t start = now_usec();
 
-    if ((error = anya_decrypt(dev, decoded_kbags, decoded_kbags, kbag_count, sep)) != ANYA_E_SUCCESS) {
+    if ((error = anya->decrypt(dev, decoded_kbags, decoded_kbags, kbag_count, sep)) != ANYA_E_SUCCESS) {
         ANYA_ERROR("failed to decrypt KBAGs - %s", anya_strerror(error));
         goto out;
     }
@@ -549,7 +566,7 @@ out:
     }
 
     if (dev) {
-        anya_close(&dev);
+        anya->quiesce(&dev);
     }
 
     return ret;
@@ -559,16 +576,17 @@ int do_bench(int argc, char *const *argv) {
     const char *count = NULL;
     bool sep = false;
     uint64_t ecid = 0;
+    const char *probe = NULL;
     uint64_t _count = 0;
     anya_error_t error = ANYA_E_SUCCESS;
-    anya_device_t *dev = NULL;
+    void *dev = NULL;
     bool has_sep = false;
     int ret = -1;
 
     char c;
     while (optind < argc) {
         if ((c = getopt(argc, argv, COMMON_DECRYPT_ARGS)) != -1) {
-            if (_parse_decrypt_args(c, &sep, &ecid) != 0) {
+            if (_parse_decrypt_args(c, &sep, &ecid, &probe) != 0) {
                 return -2;
             }
         } else {
@@ -592,7 +610,18 @@ int do_bench(int argc, char *const *argv) {
         goto out;
     }
 
-    if (open_anya_device(&dev, ecid, &has_sep) != 0) {
+    anya_backend_t *anya = NULL;
+    void *arg = NULL;
+
+    if (probe) {
+        anya = &anya_jtag_backend;
+        arg = (void *)probe;
+    } else {
+        anya = &anya_usbdfu_backend;
+        arg = (void *)ecid;
+    }
+
+    if (anya->open(&dev, arg, &has_sep) != 0) {
         goto out;
     }
 
@@ -617,7 +646,7 @@ int do_bench(int argc, char *const *argv) {
 
     uint64_t start = now_usec();
 
-    if ((error = anya_decrypt(dev, kbags, kbags, _count, sep)) != ANYA_E_SUCCESS) {
+    if ((error = anya->decrypt(dev, kbags, kbags, _count, sep)) != ANYA_E_SUCCESS) {
         ANYA_ERROR("failed to decrypt KBAGs - %s", anya_strerror(error));
         goto out;
     }
@@ -633,7 +662,7 @@ int do_bench(int argc, char *const *argv) {
 
 out:
     if (dev) {
-        anya_close(&dev);
+        anya->quiesce(&dev);
     }
 
     return ret;
