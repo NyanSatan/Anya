@@ -17,6 +17,8 @@ EXPORT const char *anya_strerror(anya_error_t error) {
             return "USB timeout";
         case ANYA_E_HANDLER_ERROR:
             return "invalid response from handler";
+        case ANYA_E_JTAG_ERROR:
+            return "JTAG error";
         case ANYA_E_UNKNOWN_ERROR:
             return "unknown error";
         default:

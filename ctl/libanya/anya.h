@@ -16,6 +16,7 @@ typedef enum {
     ANYA_E_USB_ERROR,
     ANYA_E_TIMEOUT,
     ANYA_E_HANDLER_ERROR,
+    ANYA_E_JTAG_ERROR,
     ANYA_E_UNKNOWN_ERROR
 } anya_error_t;
 

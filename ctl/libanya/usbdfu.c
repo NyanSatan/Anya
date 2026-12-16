@@ -11,7 +11,7 @@
 // Slower targets like M8 (SEP) might actually hit 1s timeout
 #define ANYA_USB_TIMEOUT        (2000)
 
-#define DFU_MAX_PACKET_SIZE     0x800
+#define DFU_MAX_PACKET_SIZE     (0x800)
 
 enum {
     DFU_DETACH = 0,

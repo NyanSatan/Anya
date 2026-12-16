@@ -240,22 +240,20 @@ int astris_soc_get_system_bus(void *conn, void **bus) {
     return 0;
 }
 
-uint32_t astris_read32(void *bus, uint64_t addr) {
-    uint32_t val = 0;
-    AXmemap_read(bus, addr, &val);
-    return val;
+int astris_read32(void *bus, uint64_t addr, uint32_t *val) {
+    return AXmemap_read(bus, addr, val);
 }
 
-void astris_write32(void *bus, uint64_t addr, uint32_t val) {
-    AXmemap_write(bus, addr, val);
+int astris_write32(void *bus, uint64_t addr, uint32_t val) {
+    return AXmemap_write(bus, addr, val);
 }
 
-void astris_read_many(void *bus, uint64_t addr, void *buf, uint32_t len) {
-    AXmemap_readmemblock(bus, addr, &len, buf);
+int astris_read_many(void *bus, uint64_t addr, void *buf, uint32_t len) {
+    return AXmemap_readmemblock(bus, addr, &len, buf);
 }
 
-void astris_write_many(void *bus, uint64_t addr, void *buf, uint32_t len) {
-    AXmemap_writememblock(bus, addr, &len, buf);
+int astris_write_many(void *bus, uint64_t addr, void *buf, uint32_t len) {
+    return AXmemap_writememblock(bus, addr, &len, buf);
 }
 
 int astris_is_dfu(void *conn, bool *is_dfu) {
