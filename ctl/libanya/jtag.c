@@ -423,7 +423,7 @@ EXPORT anya_error_t anya_jtag_quiesce(anya_jtag_device_t **dev) {
     free((*dev)->soc);
     free((*dev)->rev);
 
-    astris_quiesce((*dev)->conn);
+    astris_quiesce(&(*dev)->conn);
 
     free(*dev);
 

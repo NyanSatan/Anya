@@ -141,6 +141,8 @@ int do_load(int argc, char *const *argv) {
             goto out;
         }
 
+        astris_quiesce(&conn);
+
         if (!platform_map_soc_supported(soc, rev)) {
             ANYA_ERROR("%s %s is not supported by this version of Anya", soc, rev);
             goto out;
