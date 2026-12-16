@@ -222,13 +222,13 @@ static int _anya_usbdfu_open_wrapper(void **dev, void *ecid, bool *has_sep) {
 
     if ((error = anya_usbdfu_open(&_dev, _ecid)) != ANYA_E_SUCCESS) {
         ANYA_ERROR("failed to connect - %s", anya_strerror(error));
-        return -1;
+        return error;
     }
 
     if ((error = anya_usbdfu_ping_sep(_dev, has_sep)) != ANYA_E_SUCCESS) {
         ANYA_ERROR("failed to check SEP availability - %s", anya_strerror(error));
         anya_usbdfu_quiesce(&_dev);
-        return -1;
+        return error;
     }
 
     anya_usbdfu_print_device(_dev);
