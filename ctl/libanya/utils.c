@@ -41,4 +41,3 @@ void hex2str(char *str, int buflen, const unsigned char *buf) {
 
     *str = '\0';
 }
-
