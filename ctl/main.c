@@ -56,65 +56,7 @@ static int write_file(const char *path, const void *buf, size_t len) {
     return 0;
 }
 
-// ======================= Build banner =======================
-
-struct cs_blob {
-    uint32_t type;
-    uint32_t len;
-};
-
-#define CS_OPS_IDENTITY 11
-int csops(pid_t pid, unsigned int  ops, void *useraddr, size_t usersize);
-
-static void print_banner() {
-    struct {
-        struct cs_blob ops;
-        char tag[128];
-    } ops = { 0 };
-
-    if (csops(getpid(), CS_OPS_IDENTITY, &ops, sizeof(ops)) < 0) {
-        ANYA_WARNING("csops() failed (?!)");
-    } else {
-        ANYA_INFO("%s", ops.tag);
-    }
-
-    ANYA_INFO("made by john (@nyan_satan)\n");
-}
-
 // ======================== Main logic ========================
-
-static void usage(const char *program_name) {
-    printf("usage: %s VERB [ARGs]\n", program_name);
-    printf("\n");
-
-    printf("load\n");
-    printf("  brings device up to Anya mode\n");
-    printf("    -p PROBE\tspecify Astris probe name\n");
-    printf("    -s PATH\toverride Anya Astris script\n");
-    printf("    -c PATH\toverride Anya DFU shellcode\n");
-    printf("\n");
-
-    printf("kbag <KBAG>\n");
-    printf("  decrypts a single KBAG\n");
-    printf("    -s\t\tuse SEP GID\n");
-    printf("    -e ECID\t(hexa)decimal ECID to look for\n");
-    printf("    -p PROBE\tAstris probe name (for JTAG mode)\n");
-    printf("\n");
-
-    printf("batch <IN> <OUT>\n");
-    printf("  decrypts a JSON batch of KBAGs\n");
-    printf("    -s\t\tuse SEP GID\n");
-    printf("    -e ECID\t(hexa)decimal ECID to look for\n");
-    printf("    -p PROBE\tAstris probe name (for JTAG mode)\n");
-    printf("\n");
-
-    printf("bench <COUNT>\n");
-    printf("  decrypts COUNT random KBAGs to test performance\n");
-    printf("    -s\t\tuse SEP GID\n");
-    printf("    -e ECID\t(hexa)decimal ECID to look for\n");
-    printf("    -p PROBE\tAstris probe name (for JTAG mode)\n");
-    printf("\n");
-}
 
 #define LOAD_ARGS   ":p:s:c:"
 
@@ -137,6 +79,7 @@ int do_load(int argc, char *const *argv) {
     char astris_binary[MAXPATHLEN] = { 0 };
 
     astris_api_early_init();
+
     bool astris_inited = astris_api_init() == 0;
     bool map_inited = platform_map_init() == 0;
 
@@ -365,17 +308,20 @@ static int _parse_decrypt_args(char c, bool *sep, uint64_t *ecid, const char **p
 }
 
 int do_kbag(int argc, char *const *argv) {
+    int ret = -1;
+
+    bool sep = false;
+    uint64_t ecid = 0;
+    const char *probe = NULL;
+
+    anya_error_t error = ANYA_E_SUCCESS;
+    void *dev = NULL;
+    bool has_sep = false;
+
     const char *kbag = NULL;
     uint8_t kbag_decoded[KBAG_SIZE] = { 0 };
     uint8_t key[KBAG_SIZE] = { 0 };
     char str_key[KBAG_SIZE * 2 + 1] = { 0 };
-    bool sep = false;
-    uint64_t ecid = 0;
-    const char *probe = NULL;
-    anya_error_t error = ANYA_E_SUCCESS;
-    void *dev = NULL;
-    bool has_sep = false;
-    int ret = -1;
 
     char c;
     while (optind < argc) {
@@ -452,17 +398,20 @@ out:
 }
 
 int do_batch(int argc, char *const *argv) {
-    const char *in = NULL;
-    const char *out = NULL;
+    int ret = -1;
+
     bool sep = false;
     uint64_t ecid = 0;
     const char *probe = NULL;
-    void *batch_ctx = NULL;
-    void *decoded_kbags = NULL;
+
     anya_error_t error = ANYA_E_SUCCESS;
     void *dev = NULL;
     bool has_sep = false;
-    int ret = -1;
+
+    const char *in = NULL;
+    const char *out = NULL;
+    void *batch_ctx = NULL;
+    void *decoded_kbags = NULL;
 
     char c;
     while (optind < argc) {
@@ -666,6 +615,64 @@ out:
     }
 
     return ret;
+}
+
+// ======================= Build banner =======================
+
+struct cs_blob {
+    uint32_t type;
+    uint32_t len;
+};
+
+#define CS_OPS_IDENTITY 11
+int csops(pid_t pid, unsigned int ops, void *useraddr, size_t usersize);
+
+static void print_banner() {
+    struct {
+        struct cs_blob ops;
+        char tag[128];
+    } ops = { 0 };
+
+    if (csops(getpid(), CS_OPS_IDENTITY, &ops, sizeof(ops)) < 0) {
+        ANYA_WARNING("csops() failed (?!)");
+    } else {
+        ANYA_INFO("%s", ops.tag);
+    }
+
+    ANYA_INFO("made by john (@nyan_satan)\n");
+}
+
+static void usage(const char *program_name) {
+    printf("usage: %s VERB [ARGs]\n", program_name);
+    printf("\n");
+
+    printf("load\n");
+    printf("  brings device up to Anya mode\n");
+    printf("    -p PROBE\tspecify Astris probe name\n");
+    printf("    -s PATH\toverride Anya Astris script\n");
+    printf("    -c PATH\toverride Anya DFU shellcode\n");
+    printf("\n");
+
+    printf("kbag <KBAG>\n");
+    printf("  decrypts a single KBAG\n");
+    printf("    -s\t\tuse SEP GID\n");
+    printf("    -e ECID\t(hexa)decimal ECID to look for\n");
+    printf("    -p PROBE\tAstris probe name (for JTAG mode)\n");
+    printf("\n");
+
+    printf("batch <IN> <OUT>\n");
+    printf("  decrypts a JSON batch of KBAGs\n");
+    printf("    -s\t\tuse SEP GID\n");
+    printf("    -e ECID\t(hexa)decimal ECID to look for\n");
+    printf("    -p PROBE\tAstris probe name (for JTAG mode)\n");
+    printf("\n");
+
+    printf("bench <COUNT>\n");
+    printf("  decrypts COUNT random KBAGs to test performance\n");
+    printf("    -s\t\tuse SEP GID\n");
+    printf("    -e ECID\t(hexa)decimal ECID to look for\n");
+    printf("    -p PROBE\tAstris probe name (for JTAG mode)\n");
+    printf("\n");
 }
 
 int main(int argc, char *const *argv) {

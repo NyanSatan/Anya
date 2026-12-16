@@ -5,10 +5,8 @@
 #include <stddef.h>
 #include <stdbool.h>
 
-#define CPFM_SECURE_STATUS      (1 << 0)
-#define CPFM_PRODUCTION_STATUS  (1 << 1)
-
 #define KBAG_SIZE   (0x30)
+#define ANYA_MAX_PACKET_SIZE    (0x8000)
 
 typedef enum {
     ANYA_E_SUCCESS = 0,

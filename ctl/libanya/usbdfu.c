@@ -12,7 +12,6 @@
 #define ANYA_USB_TIMEOUT        (2000)
 
 #define DFU_MAX_PACKET_SIZE     0x800
-#define ANYA_MAX_PACKET_SIZE    0x8000
 
 enum {
     DFU_DETACH = 0,
