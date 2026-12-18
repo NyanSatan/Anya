@@ -231,8 +231,6 @@ static int _anya_usbdfu_open_wrapper(void **dev, void *ecid, bool *has_sep) {
         return error;
     }
 
-    anya_usbdfu_print_device(_dev);
-
     *dev = _dev;
 
     return 0;
@@ -241,5 +239,6 @@ static int _anya_usbdfu_open_wrapper(void **dev, void *ecid, bool *has_sep) {
 EXPORT anya_backend_t anya_usbdfu_backend = {
     (void *)_anya_usbdfu_open_wrapper,
     (void *)anya_usbdfu_quiesce,
-    (void *)anya_usbdfu_decrypt
+    (void *)anya_usbdfu_decrypt,
+    (void *)anya_usbdfu_print_device
 };

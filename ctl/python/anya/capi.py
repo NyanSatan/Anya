@@ -9,7 +9,8 @@ class AnyaBackend(Structure):
     _fields_ = [
         ("open", CFUNCTYPE(c_int, POINTER(c_void_p), c_void_p, POINTER(c_bool))),
         ("quiesce", CFUNCTYPE(c_int, POINTER(c_void_p))),
-        ("decrypt", CFUNCTYPE(c_int, c_void_p, c_void_p, c_void_p, c_size_t, c_bool))
+        ("decrypt", CFUNCTYPE(c_int, c_void_p, c_void_p, c_void_p, c_size_t, c_bool)),
+        ("print", CFUNCTYPE(c_int, c_void_p))
     ]
 
 class AnyaGenericDevice:
@@ -40,7 +41,9 @@ class AnyaGenericDevice:
         self.connected = False
 
     def print_device(self):
-        pass
+        sys.stderr.flush()
+        self.backend.print(self._connection)
+        sys.stderr.flush()
 
     def decrypt_kbags(self, kbags: list[bytes], sep: bool = False) -> list[bytes]:
         all_kbags = b''.join(kbags)

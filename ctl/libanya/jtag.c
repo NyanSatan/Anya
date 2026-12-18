@@ -93,7 +93,7 @@ enum {
 };
 
 NORETURN static void panic(const char *str) {
-    printf("panic: %s\n", str);
+    ANYA_ERROR("panic: %s", str);
     abort();
 }
 
@@ -354,8 +354,6 @@ EXPORT anya_error_t anya_jtag_open(anya_jtag_device_t **dev, const char *probe) 
 
     REQUIRE_NOERR( astris_soc_identify(conn, &soc, &rev), out );
 
-    ANYA_MISC("Detected %s %s", soc, rev);
-
     for (int i = 0; i < config_num; i++) {
         if (strcmp(configs[i].soc, soc) == 0) {
             cfg = &configs[i];
@@ -363,7 +361,7 @@ EXPORT anya_error_t anya_jtag_open(anya_jtag_device_t **dev, const char *probe) 
     }
 
     if (!cfg) {
-        ANYA_ERROR("this SoC is not supported");
+        ANYA_ERROR("%s SoC is not supported", soc);
         goto out;
     }
 
@@ -419,6 +417,15 @@ static int _anya_jtag_open_wrapper(void **dev, void *probe, bool *has_sep) {
     return ret;
 }
 
+EXPORT void anya_jtag_print_device(anya_jtag_device_t *dev) {
+    fprintf(
+        stderr,
+        "Detected " SEQ_BOLD "%s %s" SEQ_RESET "\n",
+        dev->soc,
+        dev->rev
+    );
+}
+
 EXPORT anya_error_t anya_jtag_quiesce(anya_jtag_device_t **dev) {
     free((*dev)->soc);
     free((*dev)->rev);
@@ -435,5 +442,6 @@ EXPORT anya_error_t anya_jtag_quiesce(anya_jtag_device_t **dev) {
 EXPORT anya_backend_t anya_jtag_backend = {
     (void *)_anya_jtag_open_wrapper,
     (void *)anya_jtag_quiesce,
-    (void *)anya_jtag_decrypt
+    (void *)anya_jtag_decrypt,
+    (void *)anya_jtag_print_device
 };

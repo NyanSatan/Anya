@@ -309,6 +309,30 @@ static int _parse_decrypt_args(char c, bool *sep, uint64_t *ecid, const char **p
     return 0;
 }
 
+#define ANYA_OPEN \
+    if (probe) { \
+        anya = &anya_jtag_backend; \
+        arg = (void *)probe; \
+    } else { \
+        anya = &anya_usbdfu_backend; \
+        arg = (void *)ecid; \
+    } \
+    \
+    if (anya->open(&dev, arg, &has_sep) != 0) { \
+        goto out; \
+    } \
+    \
+    anya->print(dev); \
+    \
+    if (sep) { \
+        if (!has_sep) { \
+            ANYA_ERROR("SEP is unavailable"); \
+            goto out; \
+        } \
+    \
+        ANYA_MISC("will use SEP GID"); \
+    }
+
 int do_kbag(int argc, char *const *argv) {
     int ret = -1;
 
@@ -317,6 +341,8 @@ int do_kbag(int argc, char *const *argv) {
     const char *probe = NULL;
 
     anya_error_t error = ANYA_E_SUCCESS;
+    anya_backend_t *anya = NULL;
+    void *arg = NULL;
     void *dev = NULL;
     bool has_sep = false;
 
@@ -357,29 +383,7 @@ int do_kbag(int argc, char *const *argv) {
         goto out;
     }
 
-    anya_backend_t *anya = NULL;
-    void *arg = NULL;
-
-    if (probe) {
-        anya = &anya_jtag_backend;
-        arg = (void *)probe;
-    } else {
-        anya = &anya_usbdfu_backend;
-        arg = (void *)ecid;
-    }
-
-    if (anya->open(&dev, arg, &has_sep) != 0) {
-        goto out;
-    }
-
-    if (sep) {
-        if (!has_sep) {
-            ANYA_ERROR("SEP is unavailable");
-            goto out;
-        }
-
-        ANYA_MISC("will use SEP GID");
-    }
+    ANYA_OPEN;
 
     if ((error = anya->decrypt(dev, kbag_decoded, key, 1, sep)) != ANYA_E_SUCCESS) {
         ANYA_ERROR("failed to decrypt KBAG - %s", anya_strerror(error));
@@ -407,6 +411,8 @@ int do_batch(int argc, char *const *argv) {
     const char *probe = NULL;
 
     anya_error_t error = ANYA_E_SUCCESS;
+    anya_backend_t *anya = NULL;
+    void *arg = NULL;
     void *dev = NULL;
     bool has_sep = false;
 
@@ -461,29 +467,9 @@ int do_batch(int argc, char *const *argv) {
         batch_get_kbag(batch_ctx, i, decoded_kbags + i * KBAG_SIZE);
     }
 
-    anya_backend_t *anya = NULL;
-    void *arg = NULL;
+    ANYA_OPEN;
 
-    if (probe) {
-        anya = &anya_jtag_backend;
-        arg = (void *)probe;
-    } else {
-        anya = &anya_usbdfu_backend;
-        arg = (void *)ecid;
-    }
-
-    if (anya->open(&dev, arg, &has_sep) != 0) {
-        goto out;
-    }
-
-    if (sep) {
-        if (!has_sep) {
-            ANYA_ERROR("SEP is unavailable");
-            goto out;
-        }
-
-        ANYA_MISC("will use SEP GID");
-    }
+    ANYA_MISC("decrypting...");
 
     uint64_t start = now_usec();
 
@@ -530,6 +516,8 @@ int do_bench(int argc, char *const *argv) {
     const char *probe = NULL;
     uint64_t _count = 0;
     anya_error_t error = ANYA_E_SUCCESS;
+    anya_backend_t *anya = NULL;
+    void *arg = NULL;
     void *dev = NULL;
     bool has_sep = false;
     int ret = -1;
@@ -561,29 +549,7 @@ int do_bench(int argc, char *const *argv) {
         goto out;
     }
 
-    anya_backend_t *anya = NULL;
-    void *arg = NULL;
-
-    if (probe) {
-        anya = &anya_jtag_backend;
-        arg = (void *)probe;
-    } else {
-        anya = &anya_usbdfu_backend;
-        arg = (void *)ecid;
-    }
-
-    if (anya->open(&dev, arg, &has_sep) != 0) {
-        goto out;
-    }
-
-    if (sep) {
-        if (!has_sep) {
-            ANYA_ERROR("SEP is unavailable");
-            goto out;
-        }
-
-        ANYA_MISC("will use SEP GID");
-    }
+    ANYA_OPEN;
 
     uint8_t *kbags = malloc(_count * KBAG_SIZE);
     if (!kbags) {

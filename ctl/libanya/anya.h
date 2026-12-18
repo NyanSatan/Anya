@@ -21,9 +21,10 @@ typedef enum {
 } anya_error_t;
 
 typedef struct {
-    int (*open)(void **dev, void *arg, bool *has_sep);
-    int (*quiesce)(void **dev);
-    int (*decrypt)(void *dev, uint8_t kbags[], uint8_t keys[], size_t count, bool sep);
+    int  (*open)(void **dev, void *arg, bool *has_sep);
+    int  (*quiesce)(void **dev);
+    int  (*decrypt)(void *dev, uint8_t kbags[], uint8_t keys[], size_t count, bool sep);
+    void (*print)(void *dev);
 } anya_backend_t;
 
 extern anya_backend_t anya_usbdfu_backend;
