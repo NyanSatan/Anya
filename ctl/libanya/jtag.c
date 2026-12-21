@@ -406,7 +406,7 @@ static int _anya_jtag_open_wrapper(void **dev, void *probe, bool *has_sep) {
 
     /*
      * XXX this JTAG driver is only for newer platforms
-     * where we cannot have AP debug but not SEP
+     * where we cannot have AP debug without SEP
      */
     *has_sep = true;
 
