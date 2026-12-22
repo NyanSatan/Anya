@@ -309,6 +309,17 @@ static int _parse_decrypt_args(char c, bool *sep, uint64_t *ecid, const char **p
     return 0;
 }
 
+#define ANYA_OPEN_DECLARATIONS \
+    bool sep = false; \
+    uint64_t ecid = 0; \
+    const char *probe = NULL; \
+    \
+    anya_error_t error = ANYA_E_SUCCESS; \
+    anya_backend_t *anya = NULL; \
+    void *arg = NULL; \
+    void *dev = NULL; \
+    bool has_sep = false;
+
 #define ANYA_OPEN \
     if (probe) { \
         anya = &anya_jtag_backend; \
@@ -333,40 +344,43 @@ static int _parse_decrypt_args(char c, bool *sep, uint64_t *ecid, const char **p
         ANYA_MISC("will use SEP GID"); \
     }
 
+#define ANYA_DECRYPT_PARSE_ARGS(_positional) \
+    char c; \
+    while (optind < argc) { \
+        if ((c = getopt(argc, argv, COMMON_DECRYPT_ARGS)) != -1) { \
+            if (_parse_decrypt_args(c, &sep, &ecid, &probe) != 0) { \
+                return -2; \
+            } \
+        } else { \
+            _positional \
+        } \
+    }
+
 int do_kbag(int argc, char *const *argv) {
+    /* Declarations */
+
     int ret = -1;
-
-    bool sep = false;
-    uint64_t ecid = 0;
-    const char *probe = NULL;
-
-    anya_error_t error = ANYA_E_SUCCESS;
-    anya_backend_t *anya = NULL;
-    void *arg = NULL;
-    void *dev = NULL;
-    bool has_sep = false;
 
     const char *kbag = NULL;
     uint8_t kbag_decoded[KBAG_SIZE] = { 0 };
     uint8_t key[KBAG_SIZE] = { 0 };
     char str_key[KBAG_SIZE * 2 + 1] = { 0 };
 
-    char c;
-    while (optind < argc) {
-        if ((c = getopt(argc, argv, COMMON_DECRYPT_ARGS)) != -1) {
-            if (_parse_decrypt_args(c, &sep, &ecid, &probe) != 0) {
-                return -2;
-            }
+    ANYA_OPEN_DECLARATIONS
+
+    /* Parsing args */
+
+    ANYA_DECRYPT_PARSE_ARGS(
+        if (!kbag) {
+            kbag = argv[optind];
+            optind++;
         } else {
-            if (!kbag) {
-                kbag = argv[optind];
-                optind++;
-            } else {
-                ANYA_ERROR("bad arguments");
-                return -2;
-            }
+            ANYA_ERROR("bad arguments");
+            return -2;
         }
-    }
+    )
+
+    /* Validating & post-processing args */
 
     if (!kbag) {
         ANYA_ERROR("KBAG was not provided");
@@ -383,7 +397,11 @@ int do_kbag(int argc, char *const *argv) {
         goto out;
     }
 
-    ANYA_OPEN;
+    /* Opening Anya'd device */
+
+    ANYA_OPEN
+
+    /* Actual decryption & printing result */
 
     if ((error = anya->decrypt(dev, kbag_decoded, key, 1, sep)) != ANYA_E_SUCCESS) {
         ANYA_ERROR("failed to decrypt KBAG - %s", anya_strerror(error));
@@ -396,6 +414,8 @@ int do_kbag(int argc, char *const *argv) {
     ret = 0;
 
 out:
+    /* Clean up */
+
     if (dev) {
         anya->quiesce(&dev);
     }
@@ -404,42 +424,33 @@ out:
 }
 
 int do_batch(int argc, char *const *argv) {
+    /* Declarations */
+
     int ret = -1;
-
-    bool sep = false;
-    uint64_t ecid = 0;
-    const char *probe = NULL;
-
-    anya_error_t error = ANYA_E_SUCCESS;
-    anya_backend_t *anya = NULL;
-    void *arg = NULL;
-    void *dev = NULL;
-    bool has_sep = false;
 
     const char *in = NULL;
     const char *out = NULL;
     void *batch_ctx = NULL;
     void *decoded_kbags = NULL;
 
-    char c;
-    while (optind < argc) {
-        if ((c = getopt(argc, argv, COMMON_DECRYPT_ARGS)) != -1) {
-            if (_parse_decrypt_args(c, &sep, &ecid, &probe) != 0) {
-                return -2;
-            }
+    ANYA_OPEN_DECLARATIONS
+
+    /* Parsing args */
+
+    ANYA_DECRYPT_PARSE_ARGS(
+        if (!in) {
+            in = argv[optind];
+            optind++;
+        } else if (!out) {
+            out = argv[optind];
+            optind++;
         } else {
-            if (!in) {
-                in = argv[optind];
-                optind++;
-            } else if (!out) {
-                out = argv[optind];
-                optind++;
-            } else {
-                ANYA_ERROR("bad arguments");
-                return -2;
-            }
+            ANYA_ERROR("bad arguments");
+            return -2;
         }
-    }
+    )
+
+    /* Validating & post-processing args */
 
     if (!in) {
         ANYA_ERROR("no input was provided");
@@ -467,7 +478,11 @@ int do_batch(int argc, char *const *argv) {
         batch_get_kbag(batch_ctx, i, decoded_kbags + i * KBAG_SIZE);
     }
 
-    ANYA_OPEN;
+    /* Opening Anya'd device */
+
+    ANYA_OPEN
+
+    /* Actual decryption & saving result */
 
     ANYA_MISC("decrypting...");
 
@@ -496,6 +511,8 @@ int do_batch(int argc, char *const *argv) {
     ret = 0;
 
 out:
+    /* Clean up */
+
     free(decoded_kbags);
 
     if (batch_ctx) {
@@ -510,34 +527,28 @@ out:
 }
 
 int do_bench(int argc, char *const *argv) {
-    const char *count = NULL;
-    bool sep = false;
-    uint64_t ecid = 0;
-    const char *probe = NULL;
-    uint64_t _count = 0;
-    anya_error_t error = ANYA_E_SUCCESS;
-    anya_backend_t *anya = NULL;
-    void *arg = NULL;
-    void *dev = NULL;
-    bool has_sep = false;
+    /* Declarations */
+
     int ret = -1;
 
-    char c;
-    while (optind < argc) {
-        if ((c = getopt(argc, argv, COMMON_DECRYPT_ARGS)) != -1) {
-            if (_parse_decrypt_args(c, &sep, &ecid, &probe) != 0) {
-                return -2;
-            }
+    const char *count = NULL;
+    uint64_t _count = 0;
+
+    ANYA_OPEN_DECLARATIONS
+
+    /* Parsing args */
+
+    ANYA_DECRYPT_PARSE_ARGS(
+        if (!count) {
+            count = argv[optind];
+            optind++;
         } else {
-            if (!count) {
-                count = argv[optind];
-                optind++;
-            } else {
-                ANYA_ERROR("bad arguments");
-                return -2;
-            }
+            ANYA_ERROR("bad arguments");
+            return -2;
         }
-    }
+    )
+
+    /* Validating & post-processing args */
 
     if (!count) {
         ANYA_ERROR("no count was provided");
@@ -549,8 +560,6 @@ int do_bench(int argc, char *const *argv) {
         goto out;
     }
 
-    ANYA_OPEN;
-
     uint8_t *kbags = malloc(_count * KBAG_SIZE);
     if (!kbags) {
         ANYA_ERROR("out of memory!");
@@ -558,6 +567,12 @@ int do_bench(int argc, char *const *argv) {
     }
 
     arc4random_buf(kbags, _count * KBAG_SIZE);
+
+    /* Opening Anya'd device */
+
+    ANYA_OPEN
+
+    /* Actual decryption & printing result */
 
     ANYA_MISC("decrypting...");
 
@@ -573,11 +588,13 @@ int do_bench(int argc, char *const *argv) {
     float elapsed = elapsed_sec(end, start);
     float average_per_sec = (float)_count / elapsed;
 
-    ANYA_SUCCESS("decrypted %llu KBAGs in %.3f seconds, average - %.3f KBAGs/sec", _count, elapsed, average_per_sec);
+    ANYA_SUCCESS("decrypted %llu KBAGs in %.3f seconds (%.3f KBAGs/sec)", _count, elapsed, average_per_sec);
 
     ret = 0;
 
 out:
+    /* Clean up */
+
     if (dev) {
         anya->quiesce(&dev);
     }
