@@ -482,14 +482,15 @@ If you still want to use them for some reason, please let me know
 
 ## Credits
 
-* @axi0mX - for the idea of replacing USB handler (used in **ipwndfu**)
+* @axi0mX - for the idea of replacing USB request handler (used in **ipwndfu**)
+* **pongoOS** people - for AP & SEP AES decryption algorithms
 * @pimskeks and other people behind **libimobiledevice** project - for **libirecovery**
-* @P5_2005 - for a lot of tests on the devices that I don't have
+* @P5_2005 - for a lot of tests on devices that I don't have
 * chenurn - for Palma_1c/A0 bring-up tests
-* People behind **pongoOS** - for SEP AES decryption algorithm
+* **Asahi Linux** people - for their DART research
 * dellaquila.federica (that's Instagram handle) - for the mascot art
 
-## Legacy credits
+### Legacy credits
 
 * @1nsane_dev - for a lot of tests on Cebu and Sicily
 * @matteyeux - for help with SEP support for Cyprus B1 and AP support for Cebu B0
