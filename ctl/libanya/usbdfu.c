@@ -1,8 +1,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <lilirecovery.h>
 #include "compiler.h"
-#include "anya.h"
+#include "usbdfu.h"
 #include "log.h"
 
 #define ANYA_IBOOT_FLAG (1 << 6)
@@ -10,8 +11,7 @@
 // Slower targets like M8 (SEP) might actually hit 1s timeout
 #define ANYA_USB_TIMEOUT        (2000)
 
-#define DFU_MAX_PACKET_SIZE     0x800
-#define ANYA_MAX_PACKET_SIZE    0x8000
+#define DFU_MAX_PACKET_SIZE     (0x800)
 
 enum {
     DFU_DETACH = 0,
@@ -27,7 +27,7 @@ enum {
     ANYA_PING_SEP
 };
 
-struct anya_device {
+struct anya_usbdfu_device {
     irecv_client_t  conn;
     uint16_t        cpid;
     uint8_t         cpfm;
@@ -48,12 +48,12 @@ typedef struct __attribute__((packed)) {
 #define KBAG_MAX_COUNT  ((ANYA_MAX_PACKET_SIZE - sizeof(anya_packet_hdr_t)) / KBAG_SIZE)
 #define MIN(x, y)       (x < y ? x : y)
 
-EXPORT anya_error_t anya_open(anya_device_t **dev, uint64_t ecid) {
-    int tr_ret;
-    irecv_error_t irecv_ret;
+EXPORT anya_error_t anya_usbdfu_open(anya_usbdfu_device_t **dev, uint64_t ecid) {
+    int tr_ret = -1;
+    irecv_error_t irecv_ret = -1;
     anya_error_t error = ANYA_E_SUCCESS;
     irecv_client_t client = NULL;
-    anya_device_t *new_dev = NULL;
+    anya_usbdfu_device_t *new_dev = NULL;
     void *io_buffer = NULL;
 
     if ((irecv_ret = irecv_open_with_ecid(&client, ecid)) != IRECV_E_SUCCESS) {
@@ -82,7 +82,7 @@ EXPORT anya_error_t anya_open(anya_device_t **dev, uint64_t ecid) {
         goto out_failure;
     }
 
-    new_dev = malloc(sizeof(anya_device_t));
+    new_dev = malloc(sizeof(anya_usbdfu_device_t));
     if (!new_dev) {
         error = ANYA_E_OUT_OF_MEMORY;
         goto out_failure;
@@ -114,7 +114,7 @@ out_failure:
     return error;
 }
 
-EXPORT void anya_print_device(anya_device_t *dev) {
+EXPORT void anya_usbdfu_print_device(anya_usbdfu_device_t *dev) {
     fprintf(
         stderr,
         SEQ_BOLD "CPID:" SEQ_RESET "%04X " SEQ_BOLD "CPFM:" SEQ_RESET "%02X " SEQ_BOLD "ECID:" SEQ_RESET "%016llX\n",
@@ -124,19 +124,7 @@ EXPORT void anya_print_device(anya_device_t *dev) {
     );
 }
 
-EXPORT uint16_t anya_get_cpid(anya_device_t *dev) {
-    return dev->cpid;
-}
-
-EXPORT uint8_t anya_get_cpfm(anya_device_t *dev) {
-    return dev->cpfm;
-}
-
-EXPORT uint64_t anya_get_ecid(anya_device_t *dev) {
-    return dev->ecid;
-}
-
-EXPORT anya_error_t anya_close(anya_device_t **dev) {
+EXPORT anya_error_t anya_usbdfu_quiesce(anya_usbdfu_device_t **dev) {
     irecv_close((*dev)->conn);
     free((*dev)->io_buffer);
     free(*dev);
@@ -146,7 +134,7 @@ EXPORT anya_error_t anya_close(anya_device_t **dev) {
     return ANYA_E_SUCCESS;
 }
 
-EXPORT anya_error_t anya_ping_sep(anya_device_t *dev, bool *res) {
+EXPORT anya_error_t anya_usbdfu_ping_sep(anya_usbdfu_device_t *dev, bool *res) {
     int tr_ret;
 
     if ((tr_ret = irecv_usb_control_transfer(dev->conn, 0xA1, ANYA_PING_SEP, 0, 0, (unsigned char *)res, sizeof(*res), ANYA_USB_TIMEOUT)) != sizeof(*res)) {
@@ -156,7 +144,7 @@ EXPORT anya_error_t anya_ping_sep(anya_device_t *dev, bool *res) {
     return ANYA_E_SUCCESS;
 }
 
-static int dfu_send_data(anya_device_t *dev, uint8_t *data, size_t size) {
+static int dfu_send_data(anya_usbdfu_device_t *dev, uint8_t *data, size_t size) {
     int tr_ret;
     size_t index = 0;
 
@@ -173,7 +161,7 @@ static int dfu_send_data(anya_device_t *dev, uint8_t *data, size_t size) {
     return index;
 }
 
-EXPORT anya_error_t anya_decrypt(anya_device_t *dev, uint8_t kbags[], uint8_t keys[], size_t count, bool sep) {
+EXPORT anya_error_t anya_usbdfu_decrypt(anya_usbdfu_device_t *dev, uint8_t kbags[], uint8_t keys[], size_t count, bool sep) {
     int tr_ret;
     off_t offset = 0;
 
@@ -222,30 +210,35 @@ EXPORT anya_error_t anya_decrypt(anya_device_t *dev, uint8_t kbags[], uint8_t ke
     return ANYA_E_SUCCESS;
 }
 
-EXPORT anya_error_t anya_reboot(anya_device_t *dev) {
+EXPORT anya_error_t anya_usbdfu_reboot(anya_usbdfu_device_t *dev) {
     irecv_usb_control_transfer(dev->conn, 0x21, ANYA_REBOOT, 0, 0, NULL, 0, ANYA_USB_TIMEOUT);
     return ANYA_E_SUCCESS;
 }
 
-EXPORT const char *anya_strerror(anya_error_t error) {
-    switch (error) {
-        case ANYA_E_SUCCESS:
-            return "success";
-        case ANYA_E_OUT_OF_MEMORY:
-            return "out of memory";
-        case ANYA_E_NO_DEVICE:
-            return "no device";
-        case ANYA_E_NOT_ANYA_DEVICE:
-            return "not Anya device";
-        case ANYA_E_USB_ERROR:
-            return "USB error";
-        case ANYA_E_TIMEOUT:
-            return "USB timeout";
-        case ANYA_E_HANDLER_ERROR:
-            return "invalid response from handler";
-        case ANYA_E_UNKNOWN_ERROR:
-            return "unknown error";
-        default:
-            return "undefined error";
+static int _anya_usbdfu_open_wrapper(void **dev, void *ecid, bool *has_sep) {
+    anya_error_t error = -1;
+    anya_usbdfu_device_t *_dev = NULL;
+    uint64_t _ecid = (uint64_t)ecid;
+
+    if ((error = anya_usbdfu_open(&_dev, _ecid)) != ANYA_E_SUCCESS) {
+        ANYA_ERROR("failed to connect - %s", anya_strerror(error));
+        return error;
     }
+
+    if ((error = anya_usbdfu_ping_sep(_dev, has_sep)) != ANYA_E_SUCCESS) {
+        ANYA_ERROR("failed to check SEP availability - %s", anya_strerror(error));
+        anya_usbdfu_quiesce(&_dev);
+        return error;
+    }
+
+    *dev = _dev;
+
+    return 0;
 }
+
+EXPORT anya_backend_t anya_usbdfu_backend = {
+    (void *)_anya_usbdfu_open_wrapper,
+    (void *)anya_usbdfu_quiesce,
+    (void *)anya_usbdfu_decrypt,
+    (void *)anya_usbdfu_print_device
+};

@@ -73,13 +73,9 @@ def test_kbags(dev: AnyaDevice, sep: bool) -> bool:
     logger.info("starting test")
 
     if sep:
-        try:
-            if not dev.ping_sep():
-                logger.warning("SEP is not available, skipping")
-                return True
-        except AnyaError as e:
-            logger.error("failed to ping SEP: %s" % str(e))
-            return False
+        if not dev.sep:
+            logger.warning("SEP is not available, skipping")
+            return True
 
         logger.info("will use SEP GID")
 
@@ -138,12 +134,8 @@ def test_cross(dev: AnyaDevice):
 
     logger.info("starting test")
 
-    try:
-        if not dev.ping_sep():
-            logger.warning("SEP is not available, failing")
-            return False
-    except AnyaError as e:
-        logger.error("failed to ping SEP: %s" % str(e))
+    if not dev.sep:
+        logger.warning("SEP is not available, failing")
         return False
 
     for i in range(CROSS_NUM_OF_RUNS):

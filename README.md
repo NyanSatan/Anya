@@ -2,10 +2,12 @@
 
 **Anya** is a KBAG decryption kit for JTAGgable iDevice prototypes - lets you decrypt **iBoot** & **SEP** firmwares that Apple keeps encrypting (for whatever reason)
 
-**iBoot** is no longer encrypted since iOS 18.0 beta 4 (Summer 2025), **SEPOS** (and **SEPPatches**) still remain encrypted as of Autumn 2026
+**iBoot** is no longer encrypted since iOS 18.0 beta 4 (Summer 2025), **SEPOS** (and **SEPPatches**) still remain encrypted as of late 2026
 
 ## SoC support
-### AP
+
+### USB DFU
+#### AP
 
 * **Alcatraz A0/B0** - Apple A7
 * **M8 A5/B0** - Apple S1P/S2/T1
@@ -25,7 +27,7 @@
 * **Coll A0/B0** - Apple A17
 * **Palma_1c A0** - Apple M3 Max (16-core)
 
-### SEP
+#### SEP
 
 All the same as AP, **except**:
 
@@ -33,12 +35,24 @@ All the same as AP, **except**:
 * **Aruba A1**
 * **Cebu A0/B0/B1**
 
-Some platforms have all required offsets for SEP support, but it's disabled due to lack of testing:
+### Debug interface
 
-* **Cebu A0/B0/B1** - Apple A13
+* **Coll** - Apple A17
+* **Donan** - Apple M4
+* **Caicos** - Apple S9/S10
 
 ## Changelog
 <details>
+
+### Anya-1.1
+
+Added support for platforms that do not have USB DFU driver in SecureROM. AES of both AP & SEP is then driven through debug interface (SWD or KIS). Current supported platforms are:
+
+* **Donan** - Apple M4
+* **Caicos** - Apple S9/S10
+* **Coll** - Apple A17 (this is also supported by the USB DFU backend though)
+
+For proper performance, KIS is highly recommended as a gateway
 
 ### Anya-1.0.3
 
@@ -194,29 +208,34 @@ And even though Intel hosts were faster with the legacy Anya, the new one still 
 
 </details>
 
-
-## How to use?
-### Requirements
+## Requirements
 
 * Compiled Anya
 * Astris (Sky tools or later)
-    * Certain newer platforms require newer Astris (Apple A17+)
+    * Certain newer platforms might require newer Astris (Apple A17+)
 
-### Usage
-#### Initialization
-First of all, you need to put your device into Anya mode (basically SecureROM DFU with a custom USB control request handler):
+## Usage
+
+### Interfaces
+
+* Apple A17 and older can use **USB DFU** of SecureROM
+* Newer platforms do not support USB DFU anymore, so we drive AES via **debug interfaces**, be it SWD or KIS. This gives *much* worse performance over SWD, but KIS is still appropriate
+
+### Initialization (USB DFU only)
+
+For **USB DFU**, you need to put your device into Anya mode (basically SecureROM DFU with a custom USB control request handler):
 
 ```
 >  Anya load
 ```
 
-***Warning**: this will force reset your device via `fromreset` Astris command! This will reset a SoC and catch it on the very first cycle. Other peripherals might be not so lucky though, so better put your device into iBoot recovery or SecureROM DFU mode before doing this! On devices with a display the DFU mode is strictly recommended, otherwise you'll see weird glitches on it or this may even potentially damage it!*
+***Warning**: this will force reset your device via `fromreset` Astris command! This will reset a SoC and catch it on the very first cycle. Other peripherals might be not so lucky though, so better put your device into iBoot recovery or SecureROM DFU mode before doing this! On devices with a display DFU mode is strictly recommended, otherwise you'll see weird glitches on it or this may even potentially damage it!*
 
 Upon successful execution you will get a log like this one:
 
 ```
 >  Anya load
-Anya-1-dirty
+Anya-1
 made by john (@nyan_satan)
 
 Exploring IDE in JTAG
@@ -276,13 +295,15 @@ This bit is not used by iBoot/SecureROM (except for macOS iBoot, apparently), so
 
 ***Important note for those who uses precompiled releases**: I obviously do not have Apple developer account to properly sign the tools and libraries, so in case you cannot run them due to quarantine restrictions, you can fix it by running `xattr -cr` against the root of the uncompressed archive*
 
-#### Decrypting
+### Decrypting
 
-Starting from now on you can decrypt KBAGs:
+For **debug interfaces**, you have to explicitly provide probe address via `-p PROBE` argument
+
+#### Single KBAG
 
 ```
 >  Anya kbag C6CF170574DDC126F0447C00D8A678B3DC0C39157E3851ED0A9339D103A6213A69F14A2AEF97D573F3B5D4CE7BA89C64
-Anya-1-dirty
+Anya-1
 made by john (@nyan_satan)
 
 CPID:8110 CPFM:00 ECID:REDACTED
@@ -293,7 +314,7 @@ Add `-s` flag to decrypt with SEP GID:
 
 ```
 >  Anya kbag 713F138E0E8DB5BE96E6539E40CE8348AD0651A04D86DBA2336369F3EAFF1BF52AAAF7C76DEFEF425FAA27FAC24B642A -s
-Anya-1-dirty
+Anya-1
 made by john (@nyan_satan)
 
 CPID:8110 CPFM:00 ECID:REDACTED
@@ -321,7 +342,7 @@ Anya supports what I call "batches". A "batch" is an array of dictionaries encod
 
 ```
 >  Anya batch A15/sep.json A15/sep.dec.json -s
-Anya-1-dirty
+Anya-1
 made by john (@nyan_satan)
 
 CPID:8110 CPFM:00 ECID:REDACTED
@@ -335,7 +356,7 @@ Used for debugging of Anya and performance tests. Decrypts N amount of random KB
 
 ```
 >  Anya bench 10000
-Anya-1-dirty
+Anya-1
 made by john (@nyan_satan)
 
 CPID:8110 CPFM:00 ECID:REDACTED
@@ -366,6 +387,39 @@ Nowadays we do not execute code directly on **SEPROM**, as it's painful to set u
 The control tool accepts `-s` argument for all relevant verbs. It switches to SEP GID
 
 ***Important note**: Astris needs to be NOT running if you want to use SEP GID, as it will interfere*
+
+### T8310 Astris patches
+
+Apple S9/S10 devices, even CPFM:00 ones, still want debug authentication when exploring with Astris. This is, however, *fake news* - debugging can still work without any auth. In order to make it work, you have to patch Astris framework (Sydney tools and later)
+
+The framework is typically at `/Library/Apple/Frameworks/Astris.framework`
+
+The Mach-O is fat with both `arm64` & `arm64e` slices (and also Intel). By default `arm64e` will be used, and you likely don't want it because macOS before Golden Gate will reject self-signed `arm64e` binaries (unless you set a special boot-arg and etc.)
+
+You can thin it to plain `arm64` with `lipo`:
+
+```
+>  lipo -thin arm64 path/to/Astris -output /tmp/Astris_arm64
+```
+
+If you go by this path, you will also have to thin `astris` & `astrisctl` the same way
+
+In any case, you have to patch `AuthDebug_t::need_to_authenticate_probe()` function to make it always return 0. Run `nm` to find its offset:
+
+```
+>  nm /tmp/Astris_arm64 | grep __ZN11AuthDebug_t26need_to_authenticate_probeEv
+00000000001c94f8 T __ZN11AuthDebug_t26need_to_authenticate_probeEv
+```
+
+Go to that address in a hex editor, and replace 8 bytes with `000080D2 C0035FD6` (aka `MOV X0, #0; RET` in ARM64 assembly)
+
+After patching, fix code signature and put the binary back:
+
+```
+>  codesign -s - -f /tmp/Astris_arm64
+```
+
+Now your Insecure T8310 should explore well
 
 ## Building
 ### Requirements
@@ -428,14 +482,15 @@ If you still want to use them for some reason, please let me know
 
 ## Credits
 
-* @axi0mX - for the idea of replacing USB handler (used in **ipwndfu**)
+* @axi0mX - for the idea of replacing USB request handler (used in **ipwndfu**)
+* **pongoOS** people - for AP & SEP AES decryption algorithms
 * @pimskeks and other people behind **libimobiledevice** project - for **libirecovery**
-* @P5_2005 - for a lot of tests on the devices that I don't have
+* @P5_2005 - for a lot of tests on devices that I don't have
 * chenurn - for Palma_1c/A0 bring-up tests
-* People behind **pongoOS** - for SEP AES decryption algorithm
+* **Asahi Linux** people - for their DART research
 * dellaquila.federica (that's Instagram handle) - for the mascot art
 
-## Legacy credits
+### Legacy credits
 
 * @1nsane_dev - for a lot of tests on Cebu and Sicily
 * @matteyeux - for help with SEP support for Cyprus B1 and AP support for Cebu B0

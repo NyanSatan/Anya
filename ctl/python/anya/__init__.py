@@ -23,17 +23,5 @@ def encode_key(key: bytes, to_upper: bool = False) -> str:
     else:
         return key_string
 
-from .usbdfu import c_api_load
-from .usbdfu import AnyaUSBDFUDevice
-from .jtag import astris_api_load
-from .jtag import AnyaAstrisDevice
+from .capi import AnyaDevice
 from .tag import print_tag
-
-def AnyaDevice(args) -> object:
-    if not args.probe:
-        c_api_load()
-        return AnyaUSBDFUDevice(ecid=args.ecid)
-    else:
-        astris_api_load()
-        return AnyaAstrisDevice(args.probe)
-

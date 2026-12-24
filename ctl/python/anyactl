@@ -30,18 +30,13 @@ def main():
     try:
         dev.connect()
     except AnyaError as e:
-        error("failed to connect - %s" % str(e))
         exit(-1)
 
     dev.print_device()
 
     if args.sep:
-        try:
-            if not dev.ping_sep():
-                error("SEP is unreachable")
-                exit(-1)
-        except AnyaError as e:
-            error("failed to ping SEP - %s" % str(e))
+        if not dev.sep:
+            error("SEP is unreachable")
             exit(-1)
 
         misc("will use SEP GID")

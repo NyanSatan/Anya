@@ -32,15 +32,17 @@ ifneq ($(PLATFORM_MAP),)
 endif
 
 LIB_SOURCES := \
+	libanya/usbdfu.c \
+	libanya/astris.c \
+	libanya/jtag.c \
+	libanya/anya.c \
 	libanya/utils.c \
-	libanya/protocol.c \
 	lilirecovery/lilirecovery.c
 
 CTL_SOURCES := \
 	$(LIB_SOURCES) \
 	map.m  \
 	batch.m \
-	astris.c \
 	main.c
 
 RESULT := $(BUILD_ROOT)/Anya
