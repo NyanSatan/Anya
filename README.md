@@ -2,7 +2,7 @@
 
 **Anya** is a KBAG decryption kit for JTAGgable iDevice prototypes - lets you decrypt **iBoot** & **SEP** firmwares that Apple keeps encrypting (for whatever reason)
 
-**iBoot** is no longer encrypted since iOS 18.0 beta 4 (Summer 2025), **SEPOS** (and **SEPPatches**) still remain encrypted as of late 2026
+**iBoot** is no longer encrypted since iOS 18.0 beta 4 (Summer 2024), **SEPOS** (and **SEPPatches**) still remain encrypted as of late 2026
 
 ## SoC support
 
@@ -52,7 +52,7 @@ Added support for platforms that do not have USB DFU driver in SecureROM. AES of
 * **Caicos** - Apple S9/S10
 * **Coll** - Apple A17 (this is also supported by the USB DFU backend though)
 
-For proper performance, KIS is highly recommended as a gateway
+For good performance, KIS is highly recommended as a gateway
 
 ### Anya-1.0.3
 
